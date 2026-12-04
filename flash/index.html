@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flash the Sticky</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 40rem; padding: 1rem; line-height: 1.45; }
+  h1 { font-size: 1.4rem; }
+  .box { background: #8882; padding: .8rem 1rem; border-radius: .5rem; margin: 1rem 0; }
+  .warn { background: #f905; }
+  code { font-size: .9em; }
+  #version { font-size: .85rem; opacity: .75; }
+</style>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+</head>
+<body>
+<h1>Flash the Sticky</h1>
+<p>Installs the seed OS (CrossPoint reader with native apps) on a Seeed reTerminal Sticky, straight from this
+  page over USB.</p>
+
+<div class="box">
+  <ol>
+    <li>Use <b>Chrome or Edge on a computer</b> (Windows, Mac, Linux). Phones and Safari can't flash.</li>
+    <li>Connect the Sticky with a USB data cable.</li>
+    <li>Click <b>Connect</b>, pick the Sticky's serial port (often "USB Single Serial" or <code>ttyACM0</code>),
+      then <b>Install</b>.</li>
+    <li>When it is done, <b>press the Action button</b> once: after flashing the Sticky stays asleep until a
+      real button press.</li>
+  </ol>
+</div>
+
+<esp-web-install-button manifest="manifest.json">
+  <span slot="unsupported" class="box warn" style="display:block">
+    This browser can't flash over USB. Open this page in Chrome or Edge on a computer.
+  </span>
+  <span slot="not-allowed" class="box warn" style="display:block">
+    Flashing needs a secure page (https). Open this page from its https address.
+  </span>
+</esp-web-install-button>
+
+<p id="version"></p>
+
+<div class="box">
+  <b>What is kept:</b> settings, Wi-Fi networks and app data (the device's NVS storage is not erased). Books stay on
+  the SD card.<br>
+  <b>Going back:</b> Seeed's own firmware can be restored with Seeed's web flasher at any time.
+</div>
+
+<p><a href="../">Bluetooth test page</a></p>
+
+<script>
+  fetch("manifest.json").then(r => r.json()).then(m => {
+    const apps = m.builds[0].parts.filter(p => p.path.includes("/apps/")).map(p => p.path.split("/").pop());
+    document.getElementById("version").textContent =
+      `Version ${m.version}` + (apps.length ? ` · apps: ${apps.join(", ")}` : "");
+  }).catch(() => {});
+</script>
+</body>
+</html>
