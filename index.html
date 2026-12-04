@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sticky BLE test</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 40rem; padding: 1rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 .5rem; }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem; margin: .6rem 0; }
+  button { font-size: 1rem; padding: .6rem .9rem; border-radius: .5rem; border: 1px solid #888; }
+  button:disabled { opacity: .4; }
+  textarea { width: 100%; box-sizing: border-box; font-size: 1rem; min-height: 8rem; }
+  #log { white-space: pre-wrap; font: .8rem/1.35 ui-monospace, monospace; background: #8882;
+         padding: .6rem; border-radius: .5rem; min-height: 6rem; overflow-wrap: anywhere; }
+  .warn { background: #f905; padding: .5rem; border-radius: .5rem; }
+  label { font-size: .9rem; }
+</style>
+</head>
+<body>
+<h1>Sticky BLE test</h1>
+<p id="support"></p>
+
+<div class="row">
+  <button id="connect">Connect</button>
+  <button id="connectName">Connect (by name)</button>
+  <button id="reconnect" disabled>Reconnect</button>
+  <button id="disconnect" disabled>Disconnect</button>
+</div>
+<div class="row">
+  <button id="ping" disabled>Ping ×10</button>
+  <button id="send" disabled>Send list</button>
+  <label>Chunk <select id="chunk">
+    <option>19</option><option selected>180</option><option>240</option><option>500</option>
+  </select> B</label>
+</div>
+<textarea id="list">Milch
+Brot
+- Käse
+☐ Tomaten
+☑ Gurke
+Äpfel (6)
+Haferflocken
+Spülmittel</textarea>
+<div class="row">
+  <button id="copy">Copy log</button>
+  <button id="clear">Clear log</button>
+</div>
+<div id="log"></div>
+
+<script>
+"use strict";
+const SVC = "440c0001-2ed4-473d-a590-53555a93e889";
+const RX  = "440c0002-2ed4-473d-a590-53555a93e889";
+const TX  = "440c0003-2ed4-473d-a590-53555a93e889";
+
+const $ = (id) => document.getElementById(id);
+const logEl = $("log");
+const t0 = performance.now();
+function log(msg) {
+  const line = `[${((performance.now() - t0) / 1000).toFixed(2)}] ${msg}`;
+  logEl.textContent += line + "\n";
+  console.log(line);
+}
+
+let device = null, rx = null, tx = null;
+let waiter = null;  // resolves on the next notification
+
+function setConnected(on) {
+  for (const id of ["ping", "send", "disconnect"]) $(id).disabled = !on;
+  $("reconnect").disabled = on || !device;
+}
+
+function onNotify(ev) {
+  const v = new Uint8Array(ev.target.value.buffer.slice(0));
+  if (waiter) { const w = waiter; waiter = null; w(v); }
+  else log(`notify (unexpected): ${Array.from(v, b => b.toString(16).padStart(2, "0")).join(" ")}`);
+}
+function nextNotify(ms = 5000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { waiter = null; reject(new Error("no reply within " + ms + " ms")); }, ms);
+    waiter = (v) => { clearTimeout(timer); resolve(v); };
+  });
+}
+
+const crcTable = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (const b of bytes) c = crcTable[(c ^ b) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function frame(type, u32) {
+  const b = new Uint8Array(5); b[0] = type; new DataView(b.buffer).setUint32(1, u32, true); return b;
+}
+
+async function setup() {
+  const s = performance.now();
+  const server = await device.gatt.connect();
+  const c = performance.now();
+  const svc = await server.getPrimaryService(SVC);
+  rx = await svc.getCharacteristic(RX);
+  tx = await svc.getCharacteristic(TX);
+  await tx.startNotifications();
+  tx.removeEventListener("characteristicvaluechanged", onNotify);
+  tx.addEventListener("characteristicvaluechanged", onNotify);
+  const d = performance.now();
+  const info = new TextDecoder().decode(await tx.readValue());
+  log(`connected: gatt ${Math.round(c - s)} ms, services+notify ${Math.round(d - c)} ms, total ${Math.round(d - s)} ms`);
+  log(`device says: ${info}`);
+  setConnected(true);
+}
+
+async function connect(byName) {
+  try {
+    const s = performance.now();
+    const opts = byName ? { filters: [{ namePrefix: "Sticky" }], optionalServices: [SVC] }
+                        : { filters: [{ services: [SVC] }] };
+    device = await navigator.bluetooth.requestDevice(opts);
+    log(`picked ${device.name || "(no name)"} after ${Math.round(performance.now() - s)} ms (includes your tap)`);
+    device.addEventListener("gattserverdisconnected", () => { log("disconnected"); setConnected(false); });
+    await setup();
+  } catch (e) { log("connect failed: " + e); setConnected(false); }
+}
+
+$("connect").onclick = () => connect(false);
+$("connectName").onclick = () => connect(true);
+$("reconnect").onclick = async () => {
+  try { log("reconnecting…"); await setup(); } catch (e) { log("reconnect failed: " + e); }
+};
+$("disconnect").onclick = () => device && device.gatt.disconnect();
+
+$("ping").onclick = async () => {
+  try {
+    const rtts = [];
+    for (let i = 0; i < 10; i++) {
+      const s = performance.now();
+      const p = nextNotify();
+      await rx.writeValueWithoutResponse(frame(0x01, i));
+      const r = await p;
+      const seq = new DataView(r.buffer).getUint32(1, true);
+      if (r[0] !== 0x81 || seq !== i) throw new Error("bad pong");
+      rtts.push(performance.now() - s);
+    }
+    const avg = rtts.reduce((a, b) => a + b) / rtts.length;
+    log(`ping RTT ms: min ${Math.round(Math.min(...rtts))} avg ${Math.round(avg)} max ${Math.round(Math.max(...rtts))}`);
+  } catch (e) { log("ping failed: " + e); }
+};
+
+$("send").onclick = async () => {
+  try {
+    const data = new TextEncoder().encode($("list").value.replace(/\r\n/g, "\n"));
+    const chunk = parseInt($("chunk").value, 10);
+    const s = performance.now();
+    await rx.writeValueWithResponse(frame(0x02, data.length));
+    for (let i = 0; i < data.length; i += chunk) {
+      const part = data.subarray(i, i + chunk);
+      const f = new Uint8Array(part.length + 1); f[0] = 0x03; f.set(part, 1);
+      await rx.writeValueWithResponse(f);
+    }
+    const p = nextNotify();
+    await rx.writeValueWithResponse(frame(0x04, crc32(data)));
+    const r = await p, dv = new DataView(r.buffer);
+    const ok = r[1] === 1, len = dv.getUint32(2, true), crc = dv.getUint32(6, true), ms = dv.getUint32(10, true);
+    log(`send ${data.length} B in chunks of ${chunk}: ${ok ? "OK" : "FAIL"} (device got ${len} B, crc ${crc === crc32(data) ? "match" : "MISMATCH"}), ` +
+        `device ${ms} ms, total ${Math.round(performance.now() - s)} ms`);
+  } catch (e) { log("send failed: " + e); }
+};
+
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(logEl.textContent); log("(log copied)"); }
+  catch { const r = document.createRange(); r.selectNodeContents(logEl); getSelection().removeAllRanges(); getSelection().addRange(r); log("(select-all done, copy manually)"); }
+};
+$("clear").onclick = () => { logEl.textContent = ""; };
+
+const ok = !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
+$("support").innerHTML = ok
+  ? "Web Bluetooth available."
+  : '<span class="warn">No Web Bluetooth in this browser. Android: use Chrome. iPhone: open this page in Bluefy or BLE Link.</span>';
+if (!ok) for (const id of ["connect", "connectName"]) $(id).disabled = true;
+log("browser: " + navigator.userAgent);
+</script>
+</body>
+</html>
