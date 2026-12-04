@@ -76,6 +76,12 @@ let device = null, rx = null, tx = null;
 let waiter = null;  // resolves on the next notification
 let userDisconnect = false;
 
+// Bluefy sometimes rejects with a bare number instead of an Error; show what we got.
+function describe(e) {
+  if (e instanceof Error) return `${e.name}: ${e.message}`;
+  try { return `${typeof e} ${JSON.stringify(e)}`; } catch { return String(e); }
+}
+
 function setConnected(on) {
   for (const id of ["ping", "send", "disconnect", "drop"]) $(id).disabled = !on;
   $("reconnect").disabled = on || !device;
@@ -169,9 +175,38 @@ async function tryKnown(auto) {
     device = dev;
     watch(device);
     const s = performance.now();
-    await setup();
-    log(`connected to known device without picker (${auto ? "on page load" : "button"}), ${Math.round(performance.now() - s)} ms`);
-  } catch (e) { log("known-device connect failed: " + e); }
+    // Strategy 1: connect directly.
+    try {
+      await setup();
+      log(`known device: direct connect OK (${auto ? "on load" : "button"}), ${Math.round(performance.now() - s)} ms`);
+      return;
+    } catch (e) { log("known device: direct connect failed: " + describe(e)); }
+    // Strategy 2: wait until the device is seen advertising, then connect.
+    if (device.watchAdvertisements) {
+      try {
+        const seen = new Promise((resolve, reject) => {
+          const t = setTimeout(() => reject(new Error("no advertisement within 10 s")), 10000);
+          device.addEventListener("advertisementreceived", () => { clearTimeout(t); resolve(); }, { once: true });
+        });
+        await device.watchAdvertisements();
+        await seen;
+        log(`known device: advertisement seen after ${Math.round(performance.now() - s)} ms`);
+        try { device.unwatchAdvertisements && device.unwatchAdvertisements(); } catch {}
+        await setup();
+        log(`known device: connect after watchAdvertisements OK, ${Math.round(performance.now() - s)} ms`);
+        return;
+      } catch (e) { log("known device: watchAdvertisements route failed: " + describe(e)); }
+    } else log("known device: watchAdvertisements not supported");
+    // Strategy 3: retry a few times with a pause.
+    for (let i = 1; i <= 3; i++) {
+      await new Promise(r => setTimeout(r, 1000 * i));
+      try {
+        await setup();
+        log(`known device: retry ${i} OK, ${Math.round(performance.now() - s)} ms`);
+        return;
+      } catch (e) { log(`known device: retry ${i} failed: ` + describe(e)); }
+    }
+  } catch (e) { log("known-device connect failed: " + describe(e)); }
 }
 
 $("connect").onclick = () => connect(false);
