@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sticky">
 <title>Sticky BLE test</title>
 <style>
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
@@ -27,6 +30,11 @@
   <button id="connectName">Connect (by name)</button>
   <button id="reconnect" disabled>Reconnect</button>
   <button id="disconnect" disabled>Disconnect</button>
+</div>
+<div class="row">
+  <button id="known">Known devices (getDevices)</button>
+  <button id="drop" disabled>Drop (device side)</button>
+  <label><input type="checkbox" id="auto" checked> auto-reconnect</label>
 </div>
 <div class="row">
   <button id="ping" disabled>Ping ×10</button>
@@ -66,9 +74,10 @@ function log(msg) {
 
 let device = null, rx = null, tx = null;
 let waiter = null;  // resolves on the next notification
+let userDisconnect = false;
 
 function setConnected(on) {
-  for (const id of ["ping", "send", "disconnect"]) $(id).disabled = !on;
+  for (const id of ["ping", "send", "disconnect", "drop"]) $(id).disabled = !on;
   $("reconnect").disabled = on || !device;
 }
 
@@ -122,9 +131,47 @@ async function connect(byName) {
                         : { filters: [{ services: [SVC] }] };
     device = await navigator.bluetooth.requestDevice(opts);
     log(`picked ${device.name || "(no name)"} after ${Math.round(performance.now() - s)} ms (includes your tap)`);
-    device.addEventListener("gattserverdisconnected", () => { log("disconnected"); setConnected(false); });
+    watch(device);
     await setup();
   } catch (e) { log("connect failed: " + e); setConnected(false); }
+}
+
+// Reconnects after a drop the user did not ask for, without a tap (same page only).
+function watch(dev) {
+  dev.addEventListener("gattserverdisconnected", async () => {
+    log("disconnected");
+    setConnected(false);
+    if (userDisconnect || !$("auto").checked) { userDisconnect = false; return; }
+    const s = performance.now();
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await new Promise(r => setTimeout(r, 500 * attempt));
+      try {
+        await setup();
+        log(`auto-reconnect OK on attempt ${attempt}, ${Math.round(performance.now() - s)} ms after the drop`);
+        return;
+      } catch (e) { log(`auto-reconnect attempt ${attempt} failed: ${e}`); }
+    }
+    log("auto-reconnect gave up");
+  });
+}
+
+// Devices this site was allowed before (survives reloads where supported): connect without the picker.
+async function tryKnown(auto) {
+  if (!navigator.bluetooth || !navigator.bluetooth.getDevices) {
+    log("getDevices: not supported in this browser");
+    return;
+  }
+  try {
+    const list = await navigator.bluetooth.getDevices();
+    log(`getDevices: ${list.length} known device(s)${list.length ? ": " + list.map(d => d.name || d.id).join(", ") : ""}`);
+    const dev = list.find(d => (d.name || "").startsWith("Sticky")) || list[0];
+    if (!dev) return;
+    device = dev;
+    watch(device);
+    const s = performance.now();
+    await setup();
+    log(`connected to known device without picker (${auto ? "on page load" : "button"}), ${Math.round(performance.now() - s)} ms`);
+  } catch (e) { log("known-device connect failed: " + e); }
 }
 
 $("connect").onclick = () => connect(false);
@@ -132,7 +179,12 @@ $("connectName").onclick = () => connect(true);
 $("reconnect").onclick = async () => {
   try { log("reconnecting…"); await setup(); } catch (e) { log("reconnect failed: " + e); }
 };
-$("disconnect").onclick = () => device && device.gatt.disconnect();
+$("disconnect").onclick = () => { if (device) { userDisconnect = true; device.gatt.disconnect(); } };
+$("known").onclick = () => tryKnown(false);
+$("drop").onclick = async () => {
+  try { log("asking the device to drop the connection"); await rx.writeValueWithoutResponse(new Uint8Array([0x05])); }
+  catch (e) { log("drop failed: " + e); }
+};
 
 $("ping").onclick = async () => {
   try {
@@ -183,6 +235,9 @@ $("support").innerHTML = ok
   : '<span class="warn">No Web Bluetooth in this browser. Android: use Chrome. iPhone: open this page in Bluefy or BLE Link.</span>';
 if (!ok) for (const id of ["connect", "connectName"]) $(id).disabled = true;
 log("browser: " + navigator.userAgent);
+const standalone = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+log(`opened as: ${standalone ? "HOME SCREEN APP (standalone)" : "browser tab"}; Web Bluetooth: ${ok ? "yes" : "NO"}`);
+if (ok) tryKnown(true);
 </script>
 </body>
 </html>
