@@ -3,7 +3,7 @@
 Phone-side companion for the seed OS on the reTerminal Sticky: a static web page (GitHub Pages,
 public) that talks to the device over Web Bluetooth. Android: Chrome. iPhone: a Web Bluetooth
 browser such as Bluefy or BLE Link (Safari/Chrome on iOS have no Web Bluetooth).
-The device side lives in ../os (GATT service, see os/src/seed/BleSpike.cpp).
+The device side lives in ../os (GATT service: os/src/seed/SeedBle.cpp, file protocol: os/src/seed/BleFiles.cpp).
 
 This repo is public: never commit personal data, device backups or credentials.
 

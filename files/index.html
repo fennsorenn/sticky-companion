@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sticky files">
+<title>Sticky files</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; --line: #8884; }
+  body { margin: 0 auto; max-width: 40rem; padding: .8rem; }
+  h1 { font-size: 1.25rem; margin: 0 0 .4rem; display: flex; justify-content: space-between; align-items: center; }
+  button { font-size: 1rem; padding: .55rem .8rem; border-radius: .5rem; border: 1px solid #888; background: none; color: inherit; }
+  button.primary { background: #2563eb; color: white; border-color: #2563eb; }
+  button:disabled { opacity: .4; }
+  .bar { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
+  #crumbs { display: flex; flex-wrap: wrap; gap: .2rem; align-items: center; margin: .6rem 0; font-size: 1rem; }
+  #crumbs a { cursor: pointer; text-decoration: underline; }
+  ul { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+  li { display: flex; align-items: center; gap: .6rem; padding: .55rem .2rem; border-bottom: 1px solid var(--line); }
+  li .name { flex: 1; overflow-wrap: anywhere; cursor: pointer; }
+  li .size { font-size: .8rem; opacity: .7; white-space: nowrap; }
+  li .icon { width: 1.4rem; text-align: center; }
+  li button { padding: .3rem .6rem; }
+  #empty { opacity: .6; padding: 1rem .2rem; }
+  #progress { display: none; margin: .6rem 0; padding: .6rem; border-radius: .5rem; background: #8882; }
+  #progress progress { width: 100%; height: 1.1rem; }
+  #msg { min-height: 1.3rem; margin: .4rem 0; }
+  #msg.err { color: #dc2626; }
+  dialog { border: 1px solid #888; border-radius: .7rem; max-width: 22rem; }
+  dialog .bar { justify-content: flex-end; }
+  .warn { background: #f905; padding: .5rem; border-radius: .5rem; }
+  #wifi a { font-weight: bold; }
+</style>
+</head>
+<body>
+<h1><span>Sticky files</span> <a href="../" style="font-size:.85rem;font-weight:normal">test page</a></h1>
+<p id="support"></p>
+
+<div class="bar">
+  <button id="connect" class="primary">Connect</button>
+  <button id="disconnect" disabled>Disconnect</button>
+  <button id="wifiBtn" disabled>Use Wi-Fi</button>
+</div>
+<div id="wifi"></div>
+
+<div id="crumbs"></div>
+<div class="bar">
+  <button id="up" disabled>⬆ Up</button>
+  <button id="refresh" disabled>↻</button>
+  <button id="newFolder" disabled>New folder</button>
+  <button id="uploadBtn" disabled class="primary">Upload</button>
+  <input id="file" type="file" multiple hidden>
+</div>
+<div id="progress">
+  <div id="progText"></div>
+  <progress id="progBar" max="1" value="0"></progress>
+  <div class="bar"><button id="cancel">Cancel</button></div>
+</div>
+<div id="msg"></div>
+<ul id="list"></ul>
+<div id="empty" hidden>This folder is empty.</div>
+
+<dialog id="menu">
+  <p id="menuTitle" style="font-weight:bold;overflow-wrap:anywhere"></p>
+  <div class="bar" style="flex-direction:column;align-items:stretch">
+    <button data-act="rename">Rename</button>
+    <button data-act="move">Move to folder…</button>
+    <button data-act="download">Download</button>
+    <button data-act="delete">Delete</button>
+    <button data-act="close">Close</button>
+  </div>
+</dialog>
+
+<dialog id="ask">
+  <form method="dialog">
+    <p id="askText"></p>
+    <input id="askInput" style="width:100%;box-sizing:border-box;font-size:1rem;padding:.4rem">
+    <div class="bar"><button value="cancel">Cancel</button><button value="ok" class="primary">OK</button></div>
+  </form>
+</dialog>
+
+<dialog id="pickFolder">
+  <p style="font-weight:bold">Move to: <span id="pickPath"></span></p>
+  <ul id="pickList" style="max-height:50vh;overflow:auto"></ul>
+  <div class="bar"><button id="pickUp">⬆ Up</button><button id="pickCancel">Cancel</button><button id="pickOk" class="primary">Move here</button></div>
+</dialog>
+
+<script type="module">
+import { Sticky, describe } from "../ble.js";
+
+const $ = (id) => document.getElementById(id);
+const sticky = new Sticky();
+let cwd = "/";
+let busy = false;
+
+const join = (dir, name) => (dir === "/" ? "" : dir) + "/" + name;
+const parent = (p) => p.lastIndexOf("/") <= 0 ? "/" : p.slice(0, p.lastIndexOf("/"));
+const fmtSize = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(1) + " MB";
+
+function say(text, err = false) { $("msg").textContent = text; $("msg").className = err ? "err" : ""; }
+
+function updateButtons() {
+  const on = sticky.connected;
+  $("connect").disabled = on;
+  $("disconnect").disabled = !on;
+  for (const id of ["up", "refresh", "newFolder", "uploadBtn", "wifiBtn"]) $(id).disabled = !on || busy;
+  $("up").disabled ||= cwd === "/";
+}
+
+sticky.addEventListener("change", () => {
+  updateButtons();
+  if (sticky.connected) { say(""); refresh(); }
+  else say("Disconnected. Reconnecting…");
+});
+
+function crumbs() {
+  const el = $("crumbs");
+  el.textContent = "";
+  const parts = cwd.split("/").filter(Boolean);
+  const add = (label, path) => {
+    const a = document.createElement("a");
+    a.textContent = label;
+    a.onclick = () => go(path);
+    el.append(a);
+  };
+  add("SD card", "/");
+  let p = "";
+  for (const part of parts) { p += "/" + part; el.append(" / "); add(part, p); }
+}
+
+async function go(path) { cwd = path; await refresh(); }
+
+async function refresh() {
+  crumbs();
+  updateButtons();
+  if (!sticky.connected) return;
+  try {
+    const items = await sticky.list(cwd);
+    items.sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+    const ul = $("list");
+    ul.textContent = "";
+    for (const it of items) {
+      const li = document.createElement("li");
+      li.innerHTML = `<span class="icon">${it.dir ? "📁" : /\.epub$/i.test(it.name) ? "📖" : "📄"}</span>` +
+                     `<span class="name"></span><span class="size">${it.dir ? "" : fmtSize(it.size)}</span><button>⋯</button>`;
+      li.querySelector(".name").textContent = it.name;
+      li.querySelector(".name").onclick = () => it.dir ? go(join(cwd, it.name)) : openMenu(it);
+      li.querySelector("button").onclick = () => openMenu(it);
+      ul.append(li);
+    }
+    $("empty").hidden = items.length > 0;
+  } catch (e) {
+    say("Could not read the folder: " + describe(e), true);
+    if (cwd !== "/" && /not found/.test(describe(e))) go("/");
+  }
+}
+
+function ask(text, value = "") {
+  return new Promise((resolve) => {
+    $("askText").textContent = text;
+    $("askInput").value = value;
+    $("ask").onclose = () => resolve($("ask").returnValue === "ok" ? $("askInput").value.trim() : null);
+    $("ask").showModal();
+    $("askInput").focus();
+    const dot = value.lastIndexOf(".");
+    $("askInput").setSelectionRange(0, dot > 0 ? dot : value.length);
+  });
+}
+
+async function act(label, fn) {
+  if (busy) return;
+  busy = true; updateButtons();
+  try { await fn(); say(label); }
+  catch (e) { say(describe(e), true); }
+  finally { busy = false; updateButtons(); await refresh(); }
+}
+
+function showProgress(text, done, total) {
+  $("progress").style.display = "block";
+  $("progText").textContent = `${text} – ${fmtSize(done)} of ${fmtSize(total)}`;
+  $("progBar").value = total ? done / total : 0;
+}
+const hideProgress = () => { $("progress").style.display = "none"; };
+$("cancel").onclick = () => sticky.cancel();
+
+let menuItem = null;
+function openMenu(it) {
+  menuItem = it;
+  $("menuTitle").textContent = it.name;
+  $("menu").querySelector('[data-act="download"]').hidden = it.dir;
+  $("menu").showModal();
+}
+$("menu").addEventListener("click", async (ev) => {
+  const act_ = ev.target.dataset?.act;
+  if (!act_) return;
+  $("menu").close();
+  const it = menuItem, path = join(cwd, it.name);
+  if (act_ === "rename") {
+    const name = await ask("New name:", it.name);
+    if (!name || name === it.name) return;
+    if (name.includes("/")) return say("A name cannot contain /", true);
+    act(`Renamed to ${name}.`, () => sticky.move(path, join(cwd, name)));
+  } else if (act_ === "move") {
+    const dest = await pickFolder(cwd, path);
+    if (dest === null || dest === cwd) return;
+    act(`Moved to ${dest}.`, () => sticky.move(path, join(dest, it.name)));
+  } else if (act_ === "delete") {
+    const what = it.dir ? `the folder "${it.name}" and everything in it` : `"${it.name}"`;
+    if (!confirm(`Delete ${what}?`)) return;
+    act(`Deleted ${it.name}.`, () => sticky.remove(path, it.dir));
+  } else if (act_ === "download") {
+    act(`Downloaded ${it.name}.`, async () => {
+      try {
+        const data = await sticky.download(path, (d, t) => showProgress(`Downloading ${it.name}`, d, t));
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([data]));
+        a.download = it.name;
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      } finally { hideProgress(); }
+    });
+  }
+});
+
+// Folder chooser for "Move": resolves to a folder path, or null.
+function pickFolder(start, moving) {
+  return new Promise((resolve) => {
+    let at = start;
+    const show = async () => {
+      $("pickPath").textContent = at === "/" ? "SD card" : at;
+      $("pickUp").disabled = at === "/";
+      const ul = $("pickList");
+      ul.textContent = "…";
+      try {
+        const dirs = (await sticky.list(at)).filter(i => i.dir && join(at, i.name) !== moving)
+          .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+        ul.textContent = "";
+        for (const d of dirs) {
+          const li = document.createElement("li");
+          li.innerHTML = '<span class="icon">📁</span><span class="name"></span>';
+          li.querySelector(".name").textContent = d.name;
+          li.onclick = () => { at = join(at, d.name); show(); };
+          ul.append(li);
+        }
+        if (!dirs.length) ul.textContent = "No folders here.";
+      } catch (e) { ul.textContent = describe(e); }
+    };
+    const done = (v) => { $("pickFolder").close(); resolve(v); };
+    $("pickUp").onclick = () => { at = parent(at); show(); };
+    $("pickCancel").onclick = () => done(null);
+    $("pickOk").onclick = () => done(at);
+    $("pickFolder").showModal();
+    show();
+  });
+}
+
+$("connect").onclick = async () => {
+  try { say("Choose your Sticky…"); await sticky.pick(); }
+  catch (e) { say("Could not connect: " + describe(e), true); }
+};
+$("disconnect").onclick = () => sticky.disconnect();
+$("up").onclick = () => go(parent(cwd));
+$("refresh").onclick = () => refresh();
+$("newFolder").onclick = async () => {
+  const name = await ask("Folder name:");
+  if (!name) return;
+  if (name.includes("/")) return say("A name cannot contain /", true);
+  act(`Created ${name}.`, () => sticky.mkdir(join(cwd, name)));
+};
+$("uploadBtn").onclick = () => $("file").click();
+$("file").onchange = () => {
+  const files = [...$("file").files];
+  $("file").value = "";
+  if (!files.length) return;
+  act(files.length === 1 ? `Uploaded ${files[0].name}.` : `Uploaded ${files.length} files.`, async () => {
+    try {
+      for (const [i, f] of files.entries()) {
+        const data = new Uint8Array(await f.arrayBuffer());
+        const label = files.length > 1 ? `Uploading ${f.name} (${i + 1}/${files.length})` : `Uploading ${f.name}`;
+        await sticky.upload(data, join(cwd, f.name), (d, t) => showProgress(label, d, t));
+      }
+    } finally { hideProgress(); }
+  });
+};
+$("wifiBtn").onclick = () => act("", async () => {
+  $("wifi").textContent = "Starting Wi-Fi on the Sticky (it joins its saved network)…";
+  try {
+    const ip = await sticky.wifi();
+    const url = `http://${ip}/`;
+    // A tap opens it: browsers block opening tabs from code, and this page cannot fetch from it (HTTPS → HTTP).
+    $("wifi").innerHTML = `Wi-Fi file manager is running: <a target="_blank" rel="noopener"></a><br>` +
+      `<small>Your phone must be on the same Wi-Fi. Leave the screen on the Sticky to turn Wi-Fi off.</small>`;
+    $("wifi").querySelector("a").href = url;
+    $("wifi").querySelector("a").textContent = url;
+  } catch (e) { $("wifi").textContent = ""; throw e; }
+});
+
+const ok = !!navigator.bluetooth?.requestDevice;
+$("support").innerHTML = ok ? "" :
+  '<span class="warn">No Web Bluetooth in this browser. Android: use Chrome. iPhone: open this page in Bluefy.</span>';
+$("connect").disabled = !ok;
+crumbs();
+if (ok) sticky.reconnectKnown().then((done) => { if (!done) say("Tap Connect and choose your Sticky."); }).catch(() => {});
+</script>
+</body>
+</html>
