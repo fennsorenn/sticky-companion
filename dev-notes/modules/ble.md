@@ -2,6 +2,8 @@
 
 Status: implemented, untested on device. Protocol reference: `../os` `src/seed/BleFiles.cpp`
 header comment (and `../os/dev-notes/modules/ble-files.md`).
+The app uses one shared instance, `sticky` in `app.js` (see [app.md](app.md)); `dev/ble-test.html`
+keeps its own connection.
 
 - Exports: `SVC` (service UUID), `STATUS` (status byte texts), `crc32` (zlib), `describe(e)`,
   `DeviceError` (carries `.status`), and `class Sticky extends EventTarget`.
