@@ -154,6 +154,7 @@ export const ui = {
   },
   dialog,
   toast(text, err = false) {
+    document.querySelectorAll(".toast").forEach((x) => x.remove());
     const t = document.createElement("div");
     t.className = "toast" + (err ? " err" : "");
     t.textContent = text;

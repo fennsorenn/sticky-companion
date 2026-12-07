@@ -31,12 +31,14 @@ $("dWifi").onclick = async () => {
   $("dWifi").disabled = true;
   out.textContent = "Starting Wi-Fi on the Sticky…";
   try {
-    const url = `http://${await sticky.wifi()}/`;
+    // The Sticky serves the Files tab's Wi-Fi twin at /app; #back lets it link back here.
+    const back = location.href.split("#")[0] + "#sticky";
+    const url = `http://${await sticky.wifi()}/app#back=${encodeURIComponent(back)}`;
     // Only a tap may open it: this page is https and cannot load the Sticky's http page itself.
     out.innerHTML = `<a class="btn primary" target="_blank" rel="noopener"></a>` +
       `<p class="muted" style="font-size:.85rem;margin:.6rem 0 0">Leave the Wi-Fi screen on the Sticky to switch Wi-Fi off again.</p>`;
     out.querySelector("a").href = url;
-    out.querySelector("a").textContent = "Open " + url;
+    out.querySelector("a").textContent = "Open files over Wi-Fi";
   } catch (e) {
     out.textContent = "";
     ui.toast("Wi-Fi did not start: " + describe(e), true);
