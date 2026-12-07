@@ -17,7 +17,7 @@ Status: implemented. One single-page app with a bottom tab bar (Notes, Files, St
     gesture for a few seconds, so nothing may be awaited before it.
   - Routing: `registerView(name, { el, show(param), hide() })` and `go(hash)`.
   - Icons: inline SVG via `icon()` / `fillIcons()` (works offline).
-  - UI helpers: `ui.confirm`, `ui.prompt`, `ui.menu`, `ui.dialog`, `ui.toast`, `ui.progress`.
+  - UI helpers: `ui.confirm`, `ui.prompt`, `ui.menu`, `ui.dialog`, `ui.toast` (a new toast replaces the current one), `ui.progress`.
 - `main.js` — imports the views, fills icons, starts routing, quiet reconnect, connection dot
   on the Sticky tab.
 - `manifest.webmanifest`, `icons/` (`icon.svg`, 180/192/512 PNG) — home-screen install as
