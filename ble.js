@@ -134,10 +134,11 @@ export class Sticky extends EventTarget {
     return run;
   }
 
-  async #request(type, body, ms) {
+  // The reply is type | 0x80, except where the device protocol says otherwise (replyType).
+  async #request(type, body, ms, replyType = type | 0x80) {
     if (!this.connected) throw new Error("not connected");
     const id = this.#nextId = (this.#nextId % 255) + 1;
-    const reply = this.#wait(type | 0x80, id, ms);
+    const reply = this.#wait(replyType, id, ms);
     await this.rx.writeValueWithResponse(cat(new Uint8Array([type, id]), body));
     return reply;
   }
@@ -246,7 +247,8 @@ export class Sticky extends EventTarget {
       };
       this.#listeners.add(listener);
       try {
-        const r = await this.#request(0x15, enc.encode(path));
+        // GET answers with 0x9B: 0x95 is the upload progress report
+        const r = await this.#request(0x15, enc.encode(path), undefined, 0x9B);
         if (r[2] !== 0) throw new DeviceError("download", r[2]);
         buf = new Uint8Array(new DataView(r.buffer).getUint32(3, true));
         while (!result) {
