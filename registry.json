@@ -4,10 +4,61 @@
     {
       "id": "dice",
       "repo": "fennsorenn/sticky-app-dice",
-      "name": { "de": "Würfel", "en": "Dice" },
+      "name": {
+        "de": "Würfel",
+        "en": "Dice"
+      },
       "summary": {
         "de": "Beliebig viele W4 bis W20 würfeln, per Knopf oder Schütteln.",
         "en": "Roll any number of d4 to d20, by button or shake."
+      }
+    },
+    {
+      "id": "mtg",
+      "repo": "fennsorenn/sticky-app-mtg",
+      "name": {
+        "de": "MTG",
+        "en": "MTG"
+      },
+      "summary": {
+        "de": "Lebenspunkte und Zähler für 2 bis 5 Spieler.",
+        "en": "Life and counters for 2 to 5 players."
+      }
+    },
+    {
+      "id": "notes",
+      "repo": "fennsorenn/sticky-app-notes",
+      "name": {
+        "de": "Notizen",
+        "en": "Notes"
+      },
+      "summary": {
+        "de": "Markdown-Notizen vom Handy, Aufgaben abhaken.",
+        "en": "Markdown notes from the phone, tick off tasks."
+      }
+    },
+    {
+      "id": "clock",
+      "repo": "fennsorenn/sticky-app-clock",
+      "name": {
+        "de": "Uhr",
+        "en": "Clock"
+      },
+      "summary": {
+        "de": "Uhr, Timer, Stoppuhr und Wecker.",
+        "en": "Clock, timer, stopwatch and alarms."
+      }
+    },
+    {
+      "id": "thermo",
+      "repo": "fennsorenn/sticky-app-thermo",
+      "name": {
+        "de": "Thermometer",
+        "en": "Thermometer"
+      },
+      "summary": {
+        "de": "Temperatur und Luftfeuchte mit Tagesminimum und -maximum.",
+        "en": "Temperature and humidity with the day's low and high."
       }
     }
   ]
