@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "apps": [
+    {
+      "id": "dice",
+      "repo": "fennsorenn/sticky-app-dice",
+      "name": { "de": "Würfel", "en": "Dice" },
+      "summary": {
+        "de": "Beliebig viele W4 bis W20 würfeln, per Knopf oder Schütteln.",
+        "en": "Roll any number of d4 to d20, by button or shake."
+      }
+    }
+  ]
+}
